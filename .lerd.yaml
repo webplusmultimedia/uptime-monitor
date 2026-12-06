@@ -1,0 +1,13 @@
+framework: laravel-rust
+framework_version: "0"
+secured: true
+services:
+  - redis
+workers:
+  - app
+  - schedule
+proxy:
+  command: npm run dev
+  port: 8000
+  port_env_key: SERVER_PORT
+  host_env_key: SERVER_HOST
