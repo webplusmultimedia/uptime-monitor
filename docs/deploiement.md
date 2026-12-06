@@ -20,7 +20,6 @@ Les données sont dans un seul fichier, `storage/app/database.sqlite`, dans le d
 - Un accès SSH **root** au VPS, avec ta clé SSH (sans mot de passe à taper).
 - Un domaine ou sous-domaine pour le moniteur, par exemple `uptime.mondomaine.fr`.
 - Un compte gratuit sur [resend.com](https://resend.com) pour l'envoi des e-mails.
-- Sur ta machine : `podman` et `npm`, déjà installés.
 
 ---
 
@@ -44,7 +43,7 @@ Sur ta machine, dans le projet :
 cp deploy/config.example.sh deploy/config.sh
 ```
 
-Ouvre `deploy/config.sh` et remplis-le : l'adresse SSH du VPS, le domaine, l'utilisateur Linux de l'étape 1 et le dossier de l'application. Ce fichier reste sur ta machine : il n'est pas envoyé sur GitHub.
+Ouvre `deploy/config.sh` et remplis-le : l'adresse SSH du VPS, l'utilisateur Linux de l'étape 1 et le dossier de l'application. Ce fichier reste sur ta machine : il n'est pas envoyé sur GitHub.
 
 ## 4. Préparer le `.env` du VPS
 
@@ -59,9 +58,18 @@ Remplis `/tmp/uptime.env` :
 - `REVERB_APP_ID`, `REVERB_APP_KEY`, `REVERB_APP_SECRET` : une valeur au hasard pour chacune, obtenue avec `openssl rand -hex 16` ;
 - `RESEND_API_KEY` : la clé de l'étape 2.
 
-Recopie aussi la valeur de `REVERB_APP_KEY` dans `deploy/config.sh`.
+## 5. Donner deux réglages à GitHub
 
-## 5. Installer les services sur le VPS (une seule fois)
+C'est GitHub qui compile l'application. Les pages web ont besoin de connaître ton domaine et la clé publique de Reverb.
+
+Sur GitHub, dans ton dépôt : *Settings → Secrets and variables → Actions*, onglet *Variables*, bouton *New repository variable*. Crée :
+
+- `DOMAIN` : ton domaine, par exemple `uptime.mondomaine.fr` ;
+- `REVERB_APP_KEY` : la même valeur que dans le `.env` de l'étape 4.
+
+Ces deux valeurs ne sont pas secrètes : elles finissent de toute façon dans les pages vues par le navigateur.
+
+## 6. Installer les services sur le VPS (une seule fois)
 
 ```bash
 deploy/setup.sh
@@ -75,7 +83,7 @@ ssh root@mon-vps.fr "chown mondomaine: /home/mondomaine/uptime-monitor/.env && c
 rm /tmp/uptime.env
 ```
 
-## 6. Brancher nginx
+## 7. Brancher nginx
 
 Sur le VPS, ouvre `/etc/nginx/sites-available/uptime.mondomaine.fr.conf`. Dans le bloc `server { ... }` qui contient `listen 443 ssl`, colle le contenu de `deploy/nginx.conf`. S'il y a déjà un `location / { ... }` dans ce bloc, supprime-le.
 
@@ -87,18 +95,26 @@ nginx -t && systemctl reload nginx
 
 `nginx -t` doit répondre *syntax is ok*. Sinon, il indique la ligne en cause.
 
-## 7. Mettre en ligne
+## 8. Faire compiler par GitHub
+
+Chaque fois que `main` change sur GitHub (par exemple quand tu fusionnes une PR), GitHub compile l'application pour Debian 12. Il dépose le résultat sur la page *Releases* du dépôt.
+
+Suis la compilation dans l'onglet *Actions*, ligne *Release*. La première fois, elle prend une dizaine de minutes, ensuite elle est plus rapide. Elle est finie quand la ligne passe au vert.
+
+Pour relancer une compilation sans rien changer, par exemple après avoir modifié `DOMAIN` : *Actions → Release → Run workflow*.
+
+## 9. Mettre en ligne
 
 ```bash
 deploy/deploy.sh
 ```
 
-La première fois, la compilation prend plusieurs minutes. Les fois suivantes, elle est plus rapide. Le script :
+Le script demande au VPS de :
 
-1. compile le programme pour Debian 12 et construit les pages ;
-2. envoie le tout sur le VPS ;
-3. met la base de données à jour ;
-4. redémarre les services.
+1. télécharger la dernière version depuis GitHub ;
+2. l'installer ;
+3. mettre la base de données à jour ;
+4. redémarrer les services.
 
 Ouvre `https://uptime.mondomaine.fr` et crée ton compte.
 
@@ -106,11 +122,13 @@ Ouvre `https://uptime.mondomaine.fr` et crée ton compte.
 
 ## Mettre à jour plus tard
 
-Après chaque changement, relance :
+1. Fusionne ta PR dans `main`.
+2. Attends que la compilation passe au vert dans l'onglet *Actions*.
+3. Lance :
 
-```bash
-deploy/deploy.sh
-```
+   ```bash
+   deploy/deploy.sh
+   ```
 
 ## En cas de problème
 

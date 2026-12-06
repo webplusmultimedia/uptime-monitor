@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
-# Builds, uploads and restarts the application on the VPS.
+# Installs the latest GitHub release on the VPS and restarts the application.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source deploy/config.sh
 
-deploy/build.sh
-scp target/deploy/uptime-monitor.tar.gz "$SSH_HOST:/tmp/uptime-monitor.tar.gz"
-
-ssh "$SSH_HOST" APP_USER="$APP_USER" APP_DIR="$APP_DIR" bash -s <<'REMOTE'
+ssh "$SSH_HOST" APP_USER="$APP_USER" APP_DIR="$APP_DIR" GITHUB_REPO="$GITHUB_REPO" bash -s <<'REMOTE'
 set -euo pipefail
+curl -fsSL "https://github.com/$GITHUB_REPO/releases/latest/download/uptime-monitor.tar.gz" -o /tmp/uptime-monitor.tar.gz
 cd "$APP_DIR"
 rm -rf .release && mkdir .release
 tar -xzf /tmp/uptime-monitor.tar.gz -C .release --strip-components=1
