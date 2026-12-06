@@ -22,6 +22,7 @@ export default function Welcome({ laravelVersion }: Props) {
                         title={`Laravel for Rust v${laravelVersion}`}
                         className="h-6 w-auto opacity-65"
                     />
+                    <span>Je m'y connais en rien en Rust !!!</span>
                     <a
                         href={docs}
                         target="_blank"

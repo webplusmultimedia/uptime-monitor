@@ -5,7 +5,6 @@ services:
   - redis
 workers:
   - app
-  - schedule
 proxy:
   command: npm run dev
   port: 8000
