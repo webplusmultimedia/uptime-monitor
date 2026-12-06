@@ -66,3 +66,18 @@ async fn pausing_closes_open_incident_without_mail(app: Application) -> laravel:
 
     Ok(())
 }
+
+#[laravel::test]
+async fn other_users_cannot_resume_a_monitor(app: Application) -> laravel::Result<()> {
+    let monitor = Monitor::factory().paused().create().await?;
+    let stranger = User::factory().create().await?;
+
+    app.delete(route!(monitor_pauses::destroy, &monitor)?)
+        .acting_as(&stranger)
+        .await
+        .assert_not_found();
+
+    assert!(!Monitor::find_or_fail(monitor.id).await?.is_active);
+
+    Ok(())
+}

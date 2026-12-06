@@ -86,6 +86,15 @@ pub async fn update(
 
     if target_changed && monitor.is_active {
         reset_state(&mut monitor, MonitorStatus::Pending).await?;
+    } else if monitor.is_active {
+        // A shorter interval applies now instead of after the old, longer wait.
+        let soonest = Timestamp::from(laravel::now().plus(monitor.interval_minutes.minutes()));
+        if monitor.next_check_at.is_none_or(|at| at > soonest) {
+            update!(monitor {
+                next_check_at: laravel::now()
+            })
+            .await?;
+        }
     }
 
     Ok(redirect!(show, &monitor))

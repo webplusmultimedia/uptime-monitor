@@ -47,11 +47,11 @@ async fn check(monitor_id: u64) -> laravel::Result<()> {
     let probe = probe(&monitor).await;
 
     // The probe can take up to ten seconds: skip the result if the monitor was paused,
-    // deleted or pointed elsewhere meanwhile.
+    // deleted or retargeted meanwhile.
     let Some(mut monitor) = Monitor::find(monitor_id).await? else {
         return Ok(());
     };
-    if !monitor.is_active || monitor.url != probe.url {
+    if !monitor.is_active || monitor.url != probe.url || monitor.expected_status != probe.expected_status {
         return Ok(());
     }
 
@@ -134,6 +134,7 @@ async fn first_failure_at(monitor: &Monitor, failures: i64) -> laravel::Result<T
 
 struct Probe {
     url: String,
+    expected_status: Option<i64>,
     is_up: bool,
     status_code: Option<i64>,
     response_time_ms: Option<i64>,
@@ -171,14 +172,33 @@ async fn probe(monitor: &Monitor) -> Probe {
             None,
             Some(format!("Pas de réponse en {TIMEOUT_SECONDS} s")),
         ),
-        Err(error) => (false, None, None, Some(error.to_string())),
+        Err(error) => (false, None, None, Some(describe(&error))),
     };
 
     Probe {
         url: monitor.url.clone(),
+        expected_status: monitor.expected_status,
         is_up,
         status_code,
         response_time_ms,
         error,
     }
+}
+
+/// A short French reason for a request that got no response.
+fn describe(error: &Error) -> String {
+    let detail = error.to_string();
+    let reason = if matches!(error, Error::Invalid(_)) {
+        "URL invalide"
+    } else if detail.contains("Connection refused") {
+        "Connexion refusée"
+    } else if detail.contains("dns error") || detail.contains("failed to lookup address") {
+        "Nom de domaine introuvable"
+    } else if detail.contains("certificate") || detail.contains("Certificate") || detail.contains("tls") {
+        "Certificat TLS invalide"
+    } else {
+        return format!("Connexion impossible : {detail}");
+    };
+
+    reason.to_owned()
 }

@@ -191,3 +191,19 @@ async fn check_is_skipped_while_another_check_of_the_same_monitor_runs(app: Appl
 
     Ok(())
 }
+
+#[laravel::test]
+async fn refused_connection_is_reported_in_french(app: Application) -> laravel::Result<()> {
+    let monitor = create!(Monitor::factory() { url: "http://127.0.0.1:9" }).await?;
+
+    app.job(CheckMonitor { monitor_id: monitor.id })
+        .await
+        .assert_succeeded();
+
+    assert_eq!(
+        checks_of(&monitor).await?[0].error.as_deref(),
+        Some("Connexion refusée")
+    );
+
+    Ok(())
+}

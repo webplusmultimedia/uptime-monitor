@@ -276,3 +276,58 @@ async fn show_page_has_uptime_checks_and_incidents(app: Application) -> laravel:
 
     Ok(())
 }
+
+#[laravel::test]
+async fn shortening_interval_brings_next_check_forward(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let monitor = laravel::model::create!(Monitor::factory() {
+        interval_minutes: 15,
+        next_check_at: laravel::now().plus(15.minutes()),
+    })
+    .await?;
+    let owner = User::find_or_fail(monitor.user_id).await?;
+
+    app.put(route!(monitors::update, &monitor)?)
+        .acting_as(&owner)
+        .form([
+            ("name", monitor.name.as_str()),
+            ("url", monitor.url.as_str()),
+            ("interval_minutes", "1"),
+            ("expected_status", ""),
+        ])
+        .await
+        .assert_redirect();
+
+    let updated = Monitor::find_or_fail(monitor.id).await?;
+    assert!(
+        updated
+            .next_check_at
+            .is_some_and(|at| at <= laravel::now().plus(1.minutes()).into())
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn deleting_a_monitor_deletes_its_checks_and_incidents(app: Application) -> laravel::Result<()> {
+    let monitor = Monitor::factory().create().await?;
+    let owner = User::find_or_fail(monitor.user_id).await?;
+    app::models::Check::factory()
+        .for_(app::models::Check::monitor, &monitor)
+        .create()
+        .await?;
+    app::models::Incident::factory()
+        .for_(app::models::Incident::monitor, &monitor)
+        .create()
+        .await?;
+
+    app.delete(route!(monitors::destroy, &monitor)?)
+        .acting_as(&owner)
+        .await
+        .assert_redirect();
+
+    app.assert_database_count("checks", 0).await;
+    app.assert_database_count("incidents", 0).await;
+
+    Ok(())
+}

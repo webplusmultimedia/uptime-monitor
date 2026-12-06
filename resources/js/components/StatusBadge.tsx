@@ -4,7 +4,7 @@ const styles: Record<MonitorStatus, { label: string; className: string }> = {
     up: { label: 'En ligne', className: 'bg-emerald-100 text-emerald-800' },
     down: { label: 'Hors ligne', className: 'bg-red-100 text-red-800' },
     paused: { label: 'En pause', className: 'bg-zinc-200 text-zinc-700' },
-    pending: { label: 'Jamais vérifié', className: 'bg-amber-100 text-amber-800' },
+    pending: { label: 'En attente', className: 'bg-amber-100 text-amber-800' },
 };
 
 export default function StatusBadge({ status }: { status: MonitorStatus }) {
