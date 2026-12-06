@@ -157,7 +157,7 @@ async fn deleted_or_paused_monitor_is_skipped(app: Application) -> laravel::Resu
 }
 
 #[laravel::test]
-async fn check_broadcasts_monitor_checked_to_owner_channel(app: Application) -> laravel::Result<()> {
+async fn check_broadcasts_monitor_checked_to_owner_and_monitor_channels(app: Application) -> laravel::Result<()> {
     let _http = client::fake().with("*", 200);
     let broadcasts = laravel::broadcast::fake();
     let monitor = Monitor::factory().create().await?;
@@ -166,9 +166,11 @@ async fn check_broadcasts_monitor_checked_to_owner_channel(app: Application) -> 
         .await
         .assert_succeeded();
 
-    let channel = format!("private-users.{}.monitors", monitor.user_id);
+    let owner_channel = format!("private-users.{}.monitors", monitor.user_id);
+    let monitor_channel = format!("private-monitors.{}", monitor.id);
     broadcasts.assert_broadcasted_where::<app::events::MonitorChecked>(|event| {
-        event.channels == [channel.as_str()] && event.payload["monitor_id"] == monitor.id
+        event.channels == [owner_channel.as_str(), monitor_channel.as_str()]
+            && event.payload["monitor_id"] == monitor.id
     });
 
     Ok(())

@@ -54,15 +54,15 @@ pub async fn store(user: Authenticated<User>, Valid(input): Valid<MonitorInput>)
 pub async fn show(user: Authenticated<User>, monitor: Monitor) -> laravel::Result<Page> {
     user.authorize(MonitorPolicy::manage, &monitor).await?;
 
-    let (user_id, monitor_id) = (user.id, monitor.id);
+    let monitor_id = monitor.id;
 
     Ok(inertia::render(
         "monitors/Show",
         props! {
-            monitor => inertia::lazy(async move || Monitor::find_or_fail(monitor_id).await).live(updates_for(user_id)?),
-            uptime => inertia::lazy(async move || uptime_of(monitor_id).await).live(updates_for(user_id)?),
-            checks => inertia::lazy(async move || recent_checks(monitor_id).await).live(updates_for(user_id)?),
-            incidents => inertia::lazy(async move || recent_incidents(monitor_id).await).live(updates_for(user_id)?),
+            monitor => inertia::lazy(async move || Monitor::find_or_fail(monitor_id).await).live(updates_of(monitor_id)?),
+            uptime => inertia::lazy(async move || uptime_of(monitor_id).await).live(updates_of(monitor_id)?),
+            checks => inertia::lazy(async move || recent_checks(monitor_id).await).live(updates_of(monitor_id)?),
+            incidents => inertia::lazy(async move || recent_incidents(monitor_id).await).live(updates_of(monitor_id)?),
         },
     ))
 }
@@ -109,6 +109,12 @@ pub async fn destroy(user: Authenticated<User>, monitor: Monitor) -> laravel::Re
 }
 
 /// Pages refresh their data whenever one of the user's monitors is checked.
+fn updates_of(monitor_id: u64) -> laravel::Result<Vec<inertia::LiveListener>> {
+    Ok(inertia::on_channel::<MonitorChecked>(Channel::private(format!(
+        "monitors.{monitor_id}"
+    ))?))
+}
+
 fn updates_for(user_id: u64) -> laravel::Result<Vec<inertia::LiveListener>> {
     Ok(inertia::on_channel::<MonitorChecked>(Channel::private(format!(
         "users.{user_id}.monitors"
