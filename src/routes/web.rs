@@ -1,10 +1,11 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated, RequireVerifiedEmail};
 use laravel::http::middleware::{PreventRequestForgery, Throttle};
 use laravel::prelude::*;
+use laravel::routing::resource;
 
 use crate::http::handlers::{
-    email_verifications, home, monitors, password_reset_links, password_resets, registrations, sessions,
-    verification_resends,
+    email_verifications, home, monitor_pauses, monitors, password_reset_links, password_resets, registrations,
+    sessions, verification_resends,
 };
 
 pub fn routes(route: &mut Router) {
@@ -36,7 +37,9 @@ pub fn routes(route: &mut Router) {
         .middleware(Authenticate)
         .middleware(RequireVerifiedEmail)
         .group(|route| {
-            route.get("/monitors", monitors::index);
+            resource!(monitors);
+            route.post("/monitors/{monitor}/pause", monitor_pauses::store);
+            route.delete("/monitors/{monitor}/pause", monitor_pauses::destroy);
         });
 
     route
