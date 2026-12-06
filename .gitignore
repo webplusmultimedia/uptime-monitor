@@ -20,3 +20,6 @@
 
 # IDE
 /.idea
+
+# Deployment settings (server address, domain)
+/deploy/config.sh

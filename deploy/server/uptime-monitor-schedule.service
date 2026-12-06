@@ -1,0 +1,8 @@
+[Unit]
+Description=Uptime Monitor : horloge (lance les vérifications dues)
+
+[Service]
+Type=oneshot
+User=__APP_USER__
+WorkingDirectory=__APP_DIR__
+ExecStart=__APP_DIR__/uptime-monitor schedule:run --no-interaction --silent-when-idle
