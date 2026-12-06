@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Check, User};
+use crate::models::{Check, Incident, User};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -40,6 +40,8 @@ pub struct Monitor {
     pub user: BelongsTo<User>,
     #[has_many]
     pub checks: HasMany<Check>,
+    #[has_many]
+    pub incidents: HasMany<Incident>,
 }
 
 pub struct MonitorPolicy;

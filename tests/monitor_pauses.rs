@@ -44,3 +44,25 @@ async fn other_users_cannot_pause_a_monitor(app: Application) -> laravel::Result
 
     Ok(())
 }
+
+#[laravel::test]
+async fn pausing_closes_open_incident_without_mail(app: Application) -> laravel::Result<()> {
+    let mail = laravel::mail::fake();
+    let monitor = Monitor::factory().down().create().await?;
+    let owner = User::find_or_fail(monitor.user_id).await?;
+    let incident = app::models::Incident::factory()
+        .for_(app::models::Incident::monitor, &monitor)
+        .create()
+        .await?;
+
+    app.post(route!(monitor_pauses::store, &monitor)?)
+        .acting_as(&owner)
+        .await
+        .assert_redirect();
+
+    let incident = app::models::Incident::find_or_fail(incident.id).await?;
+    assert!(incident.resolved_at.is_some());
+    mail.assert_nothing_sent();
+
+    Ok(())
+}

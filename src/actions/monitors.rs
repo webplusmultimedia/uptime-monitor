@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 
 use crate::jobs::CheckMonitor;
-use crate::models::{Check, Monitor};
+use crate::models::{Check, Incident, Monitor, MonitorStatus};
 
 pub const CHECK_RETENTION_DAYS: i64 = 30;
 
@@ -29,4 +29,31 @@ pub async fn prune_old_checks() -> laravel::Result<u64> {
     let cutoff = Timestamp::from(laravel::now().minus(CHECK_RETENTION_DAYS.days()));
 
     Check::query().filter(Check::checked_at.lt(cutoff)).delete().await
+}
+
+pub async fn open_incident(monitor: &Monitor) -> laravel::Result<Option<Incident>> {
+    Incident::query()
+        .filter(Incident::monitor_id.eq(monitor.id) & Incident::resolved_at.is_null())
+        .first()
+        .await
+}
+
+/// Starts the monitor over without alerting: used when it is paused, resumed or retargeted.
+pub async fn reset_state(monitor: &mut Monitor, status: MonitorStatus) -> laravel::Result<()> {
+    let now = laravel::now();
+
+    if let Some(mut incident) = open_incident(monitor).await? {
+        update!(incident {
+            resolved_at: now.clone()
+        })
+        .await?;
+    }
+
+    update!(monitor {
+        status,
+        is_active: status != MonitorStatus::Paused,
+        consecutive_failures: 0,
+        next_check_at: now,
+    })
+    .await
 }

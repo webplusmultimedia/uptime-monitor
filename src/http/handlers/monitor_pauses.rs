@@ -1,18 +1,13 @@
-use laravel::model::update;
 use laravel::prelude::*;
 
+use crate::actions::monitors::reset_state;
 use crate::http::handlers::monitors;
 use crate::models::{Monitor, MonitorPolicy, MonitorStatus, User};
 
 pub async fn store(user: Authenticated<User>, mut monitor: Monitor) -> laravel::Result<Redirect> {
     user.authorize(MonitorPolicy::manage, &monitor).await?;
 
-    update!(monitor {
-        is_active: false,
-        status: MonitorStatus::Paused,
-        consecutive_failures: 0,
-    })
-    .await?;
+    reset_state(&mut monitor, MonitorStatus::Paused).await?;
 
     Ok(redirect!(monitors::show, &monitor))
 }
@@ -20,12 +15,7 @@ pub async fn store(user: Authenticated<User>, mut monitor: Monitor) -> laravel::
 pub async fn destroy(user: Authenticated<User>, mut monitor: Monitor) -> laravel::Result<Redirect> {
     user.authorize(MonitorPolicy::manage, &monitor).await?;
 
-    update!(monitor {
-        is_active: true,
-        status: MonitorStatus::Pending,
-        next_check_at: laravel::now(),
-    })
-    .await?;
+    reset_state(&mut monitor, MonitorStatus::Pending).await?;
 
     Ok(redirect!(monitors::show, &monitor))
 }

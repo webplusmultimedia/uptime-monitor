@@ -3,6 +3,7 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::{Field, RuleError, ValidationRule};
 
+use crate::actions::monitors::reset_state;
 use crate::models::{Monitor, MonitorPolicy, MonitorStatus, User};
 
 #[laravel::input(fills = Monitor)]
@@ -69,12 +70,7 @@ pub async fn update(
     update!(monitor { ..input }).await?;
 
     if target_changed && monitor.is_active {
-        update!(monitor {
-            status: MonitorStatus::Pending,
-            consecutive_failures: 0,
-            next_check_at: laravel::now(),
-        })
-        .await?;
+        reset_state(&mut monitor, MonitorStatus::Pending).await?;
     }
 
     Ok(redirect!(show, &monitor))

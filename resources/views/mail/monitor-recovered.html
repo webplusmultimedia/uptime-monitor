@@ -1,0 +1,15 @@
+{% extends "laravel::mail.message" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block content %}
+    <h1>{{ monitor_name }} est de nouveau en ligne</h1>
+    <p>Le site répond à nouveau, après {{ duration }} d'interruption.</p>
+
+    {% call mail.panel() %}
+        <strong>URL</strong> : {{ url }}<br>
+        <strong>Cause de l'incident</strong> : {{ cause }}<br>
+        <strong>Début de l'incident</strong> : {{ started_at }}
+    {% endcall %}
+
+    {{ mail.button("Voir le moniteur", link) }}
+{% endblock %}

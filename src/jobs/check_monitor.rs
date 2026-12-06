@@ -1,11 +1,15 @@
 use std::time::Instant;
 
 use laravel::http::client::{self, Error, reqwest};
+use laravel::mail;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::queue::{Queueable, job};
+use laravel::time::Timestamp;
 
-use crate::models::{Check, Monitor, MonitorStatus};
+use crate::actions::monitors::open_incident;
+use crate::mail::{MonitorDown, MonitorRecovered};
+use crate::models::{Check, Incident, Monitor, MonitorStatus, User};
 
 pub const TIMEOUT_SECONDS: i64 = 10;
 pub const FAILURES_BEFORE_DOWN: i64 = 2;
@@ -63,13 +67,48 @@ impl CheckMonitor {
         update!(monitor {
             status,
             consecutive_failures: failures,
-            last_checked_at: checked_at,
+            last_checked_at: checked_at.clone(),
             last_response_time_ms: probe.response_time_ms,
         })
         .await?;
 
+        if probe.is_up {
+            if let Some(mut incident) = open_incident(&monitor).await? {
+                update!(incident {
+                    resolved_at: checked_at
+                })
+                .await?;
+                let owner = User::find_or_fail(monitor.user_id).await?;
+                mail::to(&owner)
+                    .queue(MonitorRecovered::new(&monitor, &incident)?)
+                    .await?;
+            }
+        } else if failures >= FAILURES_BEFORE_DOWN && open_incident(&monitor).await?.is_none() {
+            let incident = create!(Incident {
+                monitor: &monitor,
+                started_at: first_failure_at(&monitor, failures).await?,
+                cause: probe.error.unwrap_or_default(),
+            })
+            .await?;
+            let owner = User::find_or_fail(monitor.user_id).await?;
+            mail::to(&owner).queue(MonitorDown::new(&monitor, &incident)?).await?;
+        }
+
         Ok(())
     }
+}
+
+async fn first_failure_at(monitor: &Monitor, failures: i64) -> laravel::Result<Timestamp> {
+    let series = Check::query()
+        .filter(Check::monitor_id.eq(monitor.id))
+        .order_by(Check::id.desc())
+        .limit(u64::try_from(failures).unwrap_or(1))
+        .get()
+        .await?;
+
+    Ok(series
+        .last()
+        .map_or_else(|| laravel::now().into(), |check| check.checked_at))
 }
 
 struct Probe {

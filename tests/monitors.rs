@@ -215,3 +215,31 @@ async fn monitor_pages_render(app: Application) -> laravel::Result<()> {
 
     Ok(())
 }
+
+#[laravel::test]
+async fn changing_url_closes_open_incident_without_mail(app: Application) -> laravel::Result<()> {
+    let mail = laravel::mail::fake();
+    let monitor = Monitor::factory().down().create().await?;
+    let owner = User::find_or_fail(monitor.user_id).await?;
+    let incident = app::models::Incident::factory()
+        .for_(app::models::Incident::monitor, &monitor)
+        .create()
+        .await?;
+
+    app.put(route!(monitors::update, &monitor)?)
+        .acting_as(&owner)
+        .form([
+            ("name", monitor.name.as_str()),
+            ("url", "https://nouveau.example.com"),
+            ("interval_minutes", "5"),
+            ("expected_status", ""),
+        ])
+        .await
+        .assert_redirect();
+
+    let incident = app::models::Incident::find_or_fail(incident.id).await?;
+    assert!(incident.resolved_at.is_some());
+    mail.assert_nothing_sent();
+
+    Ok(())
+}
