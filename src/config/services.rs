@@ -17,3 +17,10 @@ pub struct Proxies {
     #[env("TRUSTED_PROXIES", separator = ",")]
     pub trusted: Vec<String>,
 }
+
+#[derive(Debug, Clone, Section)]
+pub struct Registration {
+    /// Set to false once your own account exists, so strangers can't sign up.
+    #[env("REGISTRATION_OPEN", default = true)]
+    pub open: bool,
+}
