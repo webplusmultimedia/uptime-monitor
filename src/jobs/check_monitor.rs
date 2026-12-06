@@ -12,6 +12,7 @@ use crate::actions::monitors::open_incident;
 use crate::events::MonitorChecked;
 use crate::mail::{MonitorDown, MonitorRecovered};
 use crate::models::{Check, Incident, Monitor, MonitorStatus, User};
+use crate::support::internal_addresses::{self, InternetResolver, REFUSED, is_internal_url, was_refused};
 
 pub const TIMEOUT_SECONDS: i64 = 10;
 pub const FAILURES_BEFORE_DOWN: i64 = 2;
@@ -142,10 +143,29 @@ struct Probe {
 }
 
 async fn probe(monitor: &Monitor) -> Probe {
-    let mut request = client::get(&monitor.url).timeout(TIMEOUT_SECONDS.seconds());
-    if monitor.expected_status.is_some() {
-        request = request.configure_transport(|transport| transport.redirect(reqwest::redirect::Policy::none()));
+    let mut probe = Probe {
+        url: monitor.url.clone(),
+        expected_status: monitor.expected_status,
+        is_up: false,
+        status_code: None,
+        response_time_ms: None,
+        error: None,
+    };
+    if is_internal_url(&monitor.url) {
+        probe.error = Some(REFUSED.to_owned());
+        return probe;
     }
+
+    let follow_redirects = monitor.expected_status.is_none();
+    let request = client::get(&monitor.url)
+        .timeout(TIMEOUT_SECONDS.seconds())
+        .configure_transport(move |transport| {
+            transport.dns_resolver(InternetResolver).redirect(if follow_redirects {
+                internal_addresses::redirect_policy()
+            } else {
+                reqwest::redirect::Policy::none()
+            })
+        });
 
     let started = Instant::now();
     let result = request.await;
@@ -176,19 +196,20 @@ async fn probe(monitor: &Monitor) -> Probe {
     };
 
     Probe {
-        url: monitor.url.clone(),
-        expected_status: monitor.expected_status,
         is_up,
         status_code,
         response_time_ms,
         error,
+        ..probe
     }
 }
 
 /// A short French reason for a request that got no response.
 fn describe(error: &Error) -> String {
     let detail = error.to_string();
-    let reason = if matches!(error, Error::Invalid(_)) {
+    let reason = if was_refused(error) {
+        REFUSED
+    } else if matches!(error, Error::Invalid(_)) {
         "URL invalide"
     } else if detail.contains("Connection refused") {
         "Connexion refusée"

@@ -9,13 +9,14 @@ use serde_json::{Value, json};
 use crate::actions::monitors::reset_state;
 use crate::events::MonitorChecked;
 use crate::models::{Check, Incident, Monitor, MonitorPolicy, MonitorStatus, User};
+use crate::support::internal_addresses::is_internal_url;
 
 #[laravel::input(fills = Monitor)]
 #[validate(authenticated)]
 pub struct MonitorInput {
     #[validate(required, max_length(100))]
     pub name: String,
-    #[validate(required, url.message("L'URL doit commencer par http:// ou https://."), max_length(2048))]
+    #[validate(required, url.message("L'URL doit commencer par http:// ou https://."), max_length(2048), PublicUrl)]
     pub url: String,
     #[validate(required, CheckInterval)]
     pub interval_minutes: i64,
@@ -195,6 +196,19 @@ impl ValidationRule for CheckInterval {
         match minutes {
             Some(minutes) if INTERVALS.contains(&minutes) => Ok(()),
             _ => Err(field.reject("L'intervalle doit être de 1, 5 ou 15 minutes.")),
+        }
+    }
+}
+
+struct PublicUrl;
+
+impl ValidationRule for PublicUrl {
+    async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
+        match field.value.and_then(|value| value.as_str()) {
+            Some(url) if is_internal_url(url) => {
+                Err(field.reject("Les adresses internes au serveur ne peuvent pas être surveillées."))
+            }
+            _ => Ok(()),
         }
     }
 }
