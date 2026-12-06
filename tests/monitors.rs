@@ -50,6 +50,29 @@ async fn users_can_create_a_monitor(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
+async fn internal_addresses_cannot_be_monitored(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    for url in ["http://127.0.0.1:6379", "http://localhost/", "http://192.168.1.10"] {
+        app.post("/monitors")
+            .acting_as(&user)
+            .from(&route!(monitors::create)?)
+            .form([
+                ("name", "Inside"),
+                ("url", url),
+                ("interval_minutes", "5"),
+                ("expected_status", ""),
+            ])
+            .await
+            .assert_redirect_back_with_errors(&["url"]);
+    }
+
+    app.assert_database_count("monitors", 0).await;
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn monitor_input_is_validated(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 

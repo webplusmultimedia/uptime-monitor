@@ -195,17 +195,18 @@ async fn check_is_skipped_while_another_check_of_the_same_monitor_runs(app: Appl
 }
 
 #[laravel::test]
-async fn refused_connection_is_reported_in_french(app: Application) -> laravel::Result<()> {
-    let monitor = create!(Monitor::factory() { url: "http://127.0.0.1:9" }).await?;
+async fn internal_address_is_refused_without_a_request(app: Application) -> laravel::Result<()> {
+    let http = client::fake().with("*", 200);
+    let monitor = create!(Monitor::factory() { url: "http://127.0.0.1:6379" }).await?;
 
     app.job(CheckMonitor { monitor_id: monitor.id })
         .await
         .assert_succeeded();
 
-    assert_eq!(
-        checks_of(&monitor).await?[0].error.as_deref(),
-        Some("Connexion refusée")
-    );
+    let check = &checks_of(&monitor).await?[0];
+    assert!(!check.is_up);
+    assert_eq!(check.error.as_deref(), Some("Adresse interne refusée"));
+    http.assert_nothing_sent();
 
     Ok(())
 }
