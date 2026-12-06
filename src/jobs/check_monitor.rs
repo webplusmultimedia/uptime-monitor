@@ -1,0 +1,124 @@
+use std::time::Instant;
+
+use laravel::http::client::{self, Error, reqwest};
+use laravel::model::{create, update};
+use laravel::prelude::*;
+use laravel::queue::{Queueable, job};
+
+use crate::models::{Check, Monitor, MonitorStatus};
+
+pub const TIMEOUT_SECONDS: i64 = 10;
+pub const FAILURES_BEFORE_DOWN: i64 = 2;
+
+#[derive(Queueable)]
+pub struct CheckMonitor {
+    pub monitor_id: u64,
+}
+
+#[job]
+impl CheckMonitor {
+    async fn handle(self) -> laravel::Result<()> {
+        let Some(monitor) = Monitor::find(self.monitor_id).await? else {
+            return Ok(());
+        };
+        if !monitor.is_active {
+            return Ok(());
+        }
+
+        let probe = probe(&monitor).await;
+
+        // The probe can take up to ten seconds: skip the result if the monitor was paused,
+        // deleted or pointed elsewhere meanwhile.
+        let Some(mut monitor) = Monitor::find(self.monitor_id).await? else {
+            return Ok(());
+        };
+        if !monitor.is_active || monitor.url != probe.url {
+            return Ok(());
+        }
+
+        let checked_at = laravel::now();
+        create!(Check {
+            monitor: &monitor,
+            is_up: probe.is_up,
+            status_code: probe.status_code,
+            response_time_ms: probe.response_time_ms,
+            error: probe.error.clone(),
+            checked_at: checked_at.clone(),
+        })
+        .await?;
+
+        let failures = if probe.is_up {
+            0
+        } else {
+            monitor.consecutive_failures + 1
+        };
+        let status = if probe.is_up {
+            MonitorStatus::Up
+        } else if failures >= FAILURES_BEFORE_DOWN {
+            MonitorStatus::Down
+        } else {
+            monitor.status
+        };
+
+        update!(monitor {
+            status,
+            consecutive_failures: failures,
+            last_checked_at: checked_at,
+            last_response_time_ms: probe.response_time_ms,
+        })
+        .await?;
+
+        Ok(())
+    }
+}
+
+struct Probe {
+    url: String,
+    is_up: bool,
+    status_code: Option<i64>,
+    response_time_ms: Option<i64>,
+    error: Option<String>,
+}
+
+async fn probe(monitor: &Monitor) -> Probe {
+    let mut request = client::get(&monitor.url).timeout(TIMEOUT_SECONDS.seconds());
+    if monitor.expected_status.is_some() {
+        request = request.configure_transport(|transport| transport.redirect(reqwest::redirect::Policy::none()));
+    }
+
+    let started = Instant::now();
+    let result = request.await;
+    let elapsed = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+
+    let (is_up, status_code, response_time_ms, error) = match result {
+        Ok(response) => {
+            let code = i64::from(response.status().as_u16());
+            match monitor.expected_status {
+                Some(expected) if code == expected => (true, Some(code), Some(elapsed), None),
+                Some(expected) => (
+                    false,
+                    Some(code),
+                    Some(elapsed),
+                    Some(format!("Code {code} reçu, {expected} attendu")),
+                ),
+                None if (200..400).contains(&code) => (true, Some(code), Some(elapsed), None),
+                None => (false, Some(code), Some(elapsed), Some(format!("Code {code} reçu"))),
+            }
+        }
+        Err(Error::Connection(error)) if error.is_timeout() => (
+            false,
+            None,
+            None,
+            Some(format!("Pas de réponse en {TIMEOUT_SECONDS} s")),
+        ),
+        Err(error) => (false, None, None, Some(error.to_string())),
+    };
+
+    Probe {
+        url: monitor.url.clone(),
+        is_up,
+        status_code,
+        response_time_ms,
+        error,
+    }
+}
