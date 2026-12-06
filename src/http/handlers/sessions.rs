@@ -1,10 +1,12 @@
 use laravel::auth::Auth;
+use laravel::config::Section;
 use laravel::hash::Password;
 use laravel::inertia::{self, Inertia, Page, props};
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 use laravel::validation::{ValidRequest, invalid};
 
+use crate::config::services::Registration;
 use crate::http::handlers::monitors;
 use crate::models::User;
 
@@ -21,8 +23,8 @@ pub struct NewSession {
 }
 
 #[laravel::auth::page(login)]
-pub async fn create() -> Page {
-    inertia::render("auth/Login", props! {})
+pub async fn create(registration: Section<Registration>) -> Page {
+    inertia::render("auth/Login", props! { can_register => registration.open })
 }
 
 pub async fn store(auth: Auth<User>, login: ValidRequest<NewSession>) -> laravel::Result<Redirect> {

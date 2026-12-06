@@ -4,7 +4,11 @@ import Button from '../../components/Button';
 import Field from '../../components/Field';
 import GuestLayout from '../../layouts/GuestLayout';
 
-export default function Login() {
+interface Props {
+    can_register: boolean;
+}
+
+export default function Login({ can_register }: Props) {
     return (
         <GuestLayout title="Connexion">
             <Form action="/login" method="post" resetOnError={['password']} className="flex flex-col gap-4">
@@ -40,9 +44,11 @@ export default function Login() {
                 <Link href="/forgot-password" className="underline">
                     Mot de passe oublié ?
                 </Link>
-                <Link href="/register" className="font-medium text-zinc-900 underline">
-                    Créer un compte
-                </Link>
+                {can_register && (
+                    <Link href="/register" className="font-medium text-zinc-900 underline">
+                        Créer un compte
+                    </Link>
+                )}
             </div>
         </GuestLayout>
     );

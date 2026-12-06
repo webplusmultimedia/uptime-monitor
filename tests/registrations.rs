@@ -90,3 +90,43 @@ async fn logged_in_users_cannot_see_register(app: Application) -> laravel::Resul
 
     Ok(())
 }
+
+fn closed_registration() -> Application {
+    app::testing::configure()
+        .with_env("REGISTRATION_OPEN", "false")
+        .create()
+}
+
+#[laravel::test(app = closed_registration)]
+async fn closed_registration_hides_the_register_page(app: Application) {
+    app.get("/register").await.assert_not_found();
+}
+
+#[laravel::test(app = closed_registration)]
+async fn closed_registration_refuses_new_accounts(app: Application) {
+    let _mail = mail::fake();
+
+    app.post("/register")
+        .form([
+            ("name", "Ada Lovelace"),
+            ("email", "ada@example.com"),
+            ("password", "secret-password"),
+            ("password_confirmation", "secret-password"),
+        ])
+        .await
+        .assert_not_found()
+        .assert_guest();
+
+    app.assert_database_missing("users", json!({ "email": "ada@example.com" }))
+        .await;
+}
+
+#[laravel::test]
+async fn login_page_offers_registration_when_open(app: Application) {
+    app.get("/login").await.assert_inertia().equals("can_register", true);
+}
+
+#[laravel::test(app = closed_registration)]
+async fn login_page_hides_registration_when_closed(app: Application) {
+    app.get("/login").await.assert_inertia().equals("can_register", false);
+}
