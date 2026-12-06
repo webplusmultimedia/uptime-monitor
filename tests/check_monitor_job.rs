@@ -173,3 +173,21 @@ async fn check_broadcasts_monitor_checked_to_owner_channel(app: Application) -> 
 
     Ok(())
 }
+
+#[laravel::test]
+async fn check_is_skipped_while_another_check_of_the_same_monitor_runs(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*", 200);
+    let monitor = Monitor::factory().create().await?;
+    let name = format!("check-monitor:{}", monitor.id);
+    let lock = laravel::cache::lock(&name, 30.seconds())?;
+    assert!(lock.acquire().await?);
+
+    app.job(CheckMonitor { monitor_id: monitor.id })
+        .await
+        .assert_succeeded();
+
+    lock.release().await?;
+    app.assert_database_count("checks", 0).await;
+
+    Ok(())
+}

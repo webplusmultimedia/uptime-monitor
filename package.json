@@ -4,7 +4,7 @@
     "scripts": {
         "dev": "concurrently --kill-others --names server,queue,schedule,reverb,vite --prefix-colors blue,green,yellow,cyan,magenta \"npm run dev:server\" \"npm run dev:queue\" \"npm run dev:schedule\" \"npm run dev:reverb\" \"npm run dev:vite\"",
         "dev:server": "nodemon --watch src --watch database/migrations --watch database/schema --watch Cargo.toml --watch Cargo.lock --watch .env --ext rs,sql,toml,lock,env --delay 300ms --signal SIGTERM --exec \"cargo run\"",
-        "dev:queue": "nodemon --watch src --watch database/migrations --watch database/schema --watch Cargo.toml --watch Cargo.lock --watch .env --ext rs,sql,toml,lock,env --delay 300ms --signal SIGTERM --exec \"cargo run --quiet -- queue:work\"",
+        "dev:queue": "nodemon --watch src --watch database/migrations --watch database/schema --watch Cargo.toml --watch Cargo.lock --watch .env --ext rs,sql,toml,lock,env --delay 300ms --signal SIGTERM --exec \"cargo run --quiet -- queue:work --concurrency=8\"",
         "dev:schedule": "while true; do sleep $((60 - $(date +%s) % 60)); cargo run --quiet -- schedule:run --no-interaction --silent-when-idle; done",
         "dev:reverb": "nodemon --watch .env --ext env --delay 300ms --signal SIGTERM --exec \"cargo run --quiet -- reverb:start --host=${SERVER_HOST:-127.0.0.1}\"",
         "dev:vite": "vp dev",

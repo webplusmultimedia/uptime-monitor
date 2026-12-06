@@ -1,6 +1,6 @@
 use laravel::model::update;
 use laravel::prelude::*;
-use laravel::time::Timestamp;
+use laravel::time::{RoundMode, Timestamp, Unit, ZonedDateTimeRound};
 
 use crate::jobs::CheckMonitor;
 use crate::models::{Check, Incident, Monitor, MonitorStatus};
@@ -9,14 +9,17 @@ pub const CHECK_RETENTION_DAYS: i64 = 30;
 
 pub async fn dispatch_due_checks() -> laravel::Result<usize> {
     let now = laravel::now();
+    // Ticks start a few seconds late, by a varying amount: scheduling from the start of the
+    // minute keeps a 1-minute monitor due at the very next tick.
+    let tick = now.round(ZonedDateTimeRound::new().smallest(Unit::Minute).mode(RoundMode::Trunc))?;
     let due = Monitor::query()
-        .filter(Monitor::is_active.eq(true) & Monitor::next_check_at.le(Timestamp::from(now.clone())))
+        .filter(Monitor::is_active.eq(true) & Monitor::next_check_at.le(Timestamp::from(now)))
         .get()
         .await?;
 
     for mut monitor in due.iter().cloned() {
         update!(monitor {
-            next_check_at: now.plus(monitor.interval_minutes.minutes())
+            next_check_at: tick.plus(monitor.interval_minutes.minutes())
         })
         .await?;
         CheckMonitor { monitor_id: monitor.id }.dispatch().await?;

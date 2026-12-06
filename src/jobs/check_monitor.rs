@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use laravel::cache;
 use laravel::http::client::{self, Error, reqwest};
 use laravel::mail;
 use laravel::model::{create, update};
@@ -14,6 +15,7 @@ use crate::models::{Check, Incident, Monitor, MonitorStatus, User};
 
 pub const TIMEOUT_SECONDS: i64 = 10;
 pub const FAILURES_BEFORE_DOWN: i64 = 2;
+const LOCK_SECONDS: i64 = 30;
 
 #[derive(Queueable)]
 pub struct CheckMonitor {
@@ -23,87 +25,98 @@ pub struct CheckMonitor {
 #[job]
 impl CheckMonitor {
     async fn handle(self) -> laravel::Result<()> {
-        let Some(monitor) = Monitor::find(self.monitor_id).await? else {
-            return Ok(());
-        };
-        if !monitor.is_active {
-            return Ok(());
-        }
+        let monitor_id = self.monitor_id;
 
-        let probe = probe(&monitor).await;
-
-        // The probe can take up to ten seconds: skip the result if the monitor was paused,
-        // deleted or pointed elsewhere meanwhile.
-        let Some(mut monitor) = Monitor::find(self.monitor_id).await? else {
-            return Ok(());
-        };
-        if !monitor.is_active || monitor.url != probe.url {
-            return Ok(());
-        }
-
-        let checked_at = laravel::now();
-        create!(Check {
-            monitor: &monitor,
-            is_up: probe.is_up,
-            status_code: probe.status_code,
-            response_time_ms: probe.response_time_ms,
-            error: probe.error.clone(),
-            checked_at: checked_at.clone(),
-        })
-        .await?;
-
-        let failures = if probe.is_up {
-            0
-        } else {
-            monitor.consecutive_failures + 1
-        };
-        let status = if probe.is_up {
-            MonitorStatus::Up
-        } else if failures >= FAILURES_BEFORE_DOWN {
-            MonitorStatus::Down
-        } else {
-            monitor.status
-        };
-
-        update!(monitor {
-            status,
-            consecutive_failures: failures,
-            last_checked_at: checked_at.clone(),
-            last_response_time_ms: probe.response_time_ms,
-        })
-        .await?;
-
-        if probe.is_up {
-            if let Some(mut incident) = open_incident(&monitor).await? {
-                update!(incident {
-                    resolved_at: checked_at
-                })
-                .await?;
-                let owner = User::find_or_fail(monitor.user_id).await?;
-                mail::to(&owner)
-                    .queue(MonitorRecovered::new(&monitor, &incident)?)
-                    .await?;
-            }
-        } else if failures >= FAILURES_BEFORE_DOWN && open_incident(&monitor).await?.is_none() {
-            let incident = create!(Incident {
-                monitor: &monitor,
-                started_at: first_failure_at(&monitor, failures).await?,
-                cause: probe.error.unwrap_or_default(),
-            })
+        // Two checks of one monitor must not interleave, or both could open an incident.
+        cache::lock(&format!("check-monitor:{monitor_id}"), LOCK_SECONDS.seconds())?
+            .get(async || check(monitor_id).await)
             .await?;
-            let owner = User::find_or_fail(monitor.user_id).await?;
-            mail::to(&owner).queue(MonitorDown::new(&monitor, &incident)?).await?;
-        }
-
-        MonitorChecked {
-            user_id: monitor.user_id,
-            monitor_id: monitor.id,
-        }
-        .dispatch()
-        .await?;
 
         Ok(())
     }
+}
+
+async fn check(monitor_id: u64) -> laravel::Result<()> {
+    let Some(monitor) = Monitor::find(monitor_id).await? else {
+        return Ok(());
+    };
+    if !monitor.is_active {
+        return Ok(());
+    }
+
+    let probe = probe(&monitor).await;
+
+    // The probe can take up to ten seconds: skip the result if the monitor was paused,
+    // deleted or pointed elsewhere meanwhile.
+    let Some(mut monitor) = Monitor::find(monitor_id).await? else {
+        return Ok(());
+    };
+    if !monitor.is_active || monitor.url != probe.url {
+        return Ok(());
+    }
+
+    let checked_at = laravel::now();
+    create!(Check {
+        monitor: &monitor,
+        is_up: probe.is_up,
+        status_code: probe.status_code,
+        response_time_ms: probe.response_time_ms,
+        error: probe.error.clone(),
+        checked_at: checked_at.clone(),
+    })
+    .await?;
+
+    let failures = if probe.is_up {
+        0
+    } else {
+        monitor.consecutive_failures + 1
+    };
+    let status = if probe.is_up {
+        MonitorStatus::Up
+    } else if failures >= FAILURES_BEFORE_DOWN {
+        MonitorStatus::Down
+    } else {
+        monitor.status
+    };
+
+    update!(monitor {
+        status,
+        consecutive_failures: failures,
+        last_checked_at: checked_at.clone(),
+        last_response_time_ms: probe.response_time_ms,
+    })
+    .await?;
+
+    if probe.is_up {
+        if let Some(mut incident) = open_incident(&monitor).await? {
+            update!(incident {
+                resolved_at: checked_at
+            })
+            .await?;
+            let owner = User::find_or_fail(monitor.user_id).await?;
+            mail::to(&owner)
+                .queue(MonitorRecovered::new(&monitor, &incident)?)
+                .await?;
+        }
+    } else if failures >= FAILURES_BEFORE_DOWN && open_incident(&monitor).await?.is_none() {
+        let incident = create!(Incident {
+            monitor: &monitor,
+            started_at: first_failure_at(&monitor, failures).await?,
+            cause: probe.error.unwrap_or_default(),
+        })
+        .await?;
+        let owner = User::find_or_fail(monitor.user_id).await?;
+        mail::to(&owner).queue(MonitorDown::new(&monitor, &incident)?).await?;
+    }
+
+    MonitorChecked {
+        user_id: monitor.user_id,
+        monitor_id: monitor.id,
+    }
+    .dispatch()
+    .await?;
+
+    Ok(())
 }
 
 async fn first_failure_at(monitor: &Monitor, failures: i64) -> laravel::Result<Timestamp> {
