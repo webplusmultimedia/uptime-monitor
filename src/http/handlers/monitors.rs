@@ -1,11 +1,13 @@
+use laravel::broadcast::Channel;
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::validation::{Field, RuleError, ValidationRule};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::actions::monitors::reset_state;
+use crate::events::MonitorChecked;
 use crate::models::{Check, Incident, Monitor, MonitorPolicy, MonitorStatus, User};
 
 #[laravel::input(fills = Monitor)]
@@ -23,13 +25,14 @@ pub struct MonitorInput {
 
 #[laravel::auth::page(home)]
 pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
-    let monitors = Monitor::query()
-        .filter(Monitor::user_id.eq(user.id))
-        .order_by(Monitor::name.asc())
-        .get()
-        .await?;
+    let user_id = user.id;
 
-    Ok(inertia::render("monitors/Index", props! { monitors }))
+    Ok(inertia::render(
+        "monitors/Index",
+        props! {
+            monitors => inertia::lazy(async move || monitors_of(user_id).await).live(updates_for(user_id)?),
+        },
+    ))
 }
 
 pub async fn create() -> Page {
@@ -51,49 +54,16 @@ pub async fn store(user: Authenticated<User>, Valid(input): Valid<MonitorInput>)
 pub async fn show(user: Authenticated<User>, monitor: Monitor) -> laravel::Result<Page> {
     user.authorize(MonitorPolicy::manage, &monitor).await?;
 
-    let uptime = json!({
-        "day": monitor.uptime(24.hours()).await?,
-        "week": monitor.uptime(7.days()).await?,
-        "month": monitor.uptime(30.days()).await?,
-    });
-
-    let since = Timestamp::from(laravel::now().minus(24.hours()));
-    let checks: Vec<_> = Check::query()
-        .filter(Check::monitor_id.eq(monitor.id) & Check::checked_at.ge(since))
-        .order_by(Check::checked_at.asc())
-        .get()
-        .await?
-        .into_iter()
-        .map(|check| {
-            json!({
-                "checked_at": check.checked_at,
-                "response_time_ms": check.response_time_ms,
-                "is_up": check.is_up,
-            })
-        })
-        .collect();
-
-    let incidents: Vec<_> = Incident::query()
-        .filter(Incident::monitor_id.eq(monitor.id))
-        .order_by(Incident::started_at.desc())
-        .limit(20)
-        .get()
-        .await?
-        .into_iter()
-        .map(|incident| {
-            json!({
-                "id": incident.id,
-                "started_at": incident.started_at,
-                "resolved_at": incident.resolved_at,
-                "duration_seconds": incident.duration_seconds(),
-                "cause": incident.cause,
-            })
-        })
-        .collect();
+    let (user_id, monitor_id) = (user.id, monitor.id);
 
     Ok(inertia::render(
         "monitors/Show",
-        props! { monitor, uptime, checks, incidents },
+        props! {
+            monitor => inertia::lazy(async move || Monitor::find_or_fail(monitor_id).await).live(updates_for(user_id)?),
+            uptime => inertia::lazy(async move || uptime_of(monitor_id).await).live(updates_for(user_id)?),
+            checks => inertia::lazy(async move || recent_checks(monitor_id).await).live(updates_for(user_id)?),
+            incidents => inertia::lazy(async move || recent_incidents(monitor_id).await).live(updates_for(user_id)?),
+        },
     ))
 }
 
@@ -127,6 +97,73 @@ pub async fn destroy(user: Authenticated<User>, monitor: Monitor) -> laravel::Re
     monitor.delete().await?;
 
     Ok(redirect!(index))
+}
+
+/// Pages refresh their data whenever one of the user's monitors is checked.
+fn updates_for(user_id: u64) -> laravel::Result<Vec<inertia::LiveListener>> {
+    Ok(inertia::on_channel::<MonitorChecked>(Channel::private(format!(
+        "users.{user_id}.monitors"
+    ))?))
+}
+
+async fn monitors_of(user_id: u64) -> laravel::Result<Vec<Monitor>> {
+    Monitor::query()
+        .filter(Monitor::user_id.eq(user_id))
+        .order_by(Monitor::name.asc())
+        .get()
+        .await
+}
+
+async fn uptime_of(monitor_id: u64) -> laravel::Result<Value> {
+    let monitor = Monitor::find_or_fail(monitor_id).await?;
+
+    Ok(json!({
+        "day": monitor.uptime(24.hours()).await?,
+        "week": monitor.uptime(7.days()).await?,
+        "month": monitor.uptime(30.days()).await?,
+    }))
+}
+
+async fn recent_checks(monitor_id: u64) -> laravel::Result<Vec<Value>> {
+    let since = Timestamp::from(laravel::now().minus(24.hours()));
+    let checks = Check::query()
+        .filter(Check::monitor_id.eq(monitor_id) & Check::checked_at.ge(since))
+        .order_by(Check::checked_at.asc())
+        .get()
+        .await?;
+
+    Ok(checks
+        .into_iter()
+        .map(|check| {
+            json!({
+                "checked_at": check.checked_at,
+                "response_time_ms": check.response_time_ms,
+                "is_up": check.is_up,
+            })
+        })
+        .collect())
+}
+
+async fn recent_incidents(monitor_id: u64) -> laravel::Result<Vec<Value>> {
+    let incidents = Incident::query()
+        .filter(Incident::monitor_id.eq(monitor_id))
+        .order_by(Incident::started_at.desc())
+        .limit(20)
+        .get()
+        .await?;
+
+    Ok(incidents
+        .into_iter()
+        .map(|incident| {
+            json!({
+                "id": incident.id,
+                "started_at": incident.started_at,
+                "resolved_at": incident.resolved_at,
+                "duration_seconds": incident.duration_seconds(),
+                "cause": incident.cause,
+            })
+        })
+        .collect())
 }
 
 pub const INTERVALS: [i64; 3] = [1, 5, 15];

@@ -8,6 +8,7 @@ use laravel::queue::{Queueable, job};
 use laravel::time::Timestamp;
 
 use crate::actions::monitors::open_incident;
+use crate::events::MonitorChecked;
 use crate::mail::{MonitorDown, MonitorRecovered};
 use crate::models::{Check, Incident, Monitor, MonitorStatus, User};
 
@@ -93,6 +94,13 @@ impl CheckMonitor {
             let owner = User::find_or_fail(monitor.user_id).await?;
             mail::to(&owner).queue(MonitorDown::new(&monitor, &incident)?).await?;
         }
+
+        MonitorChecked {
+            user_id: monitor.user_id,
+            monitor_id: monitor.id,
+        }
+        .dispatch()
+        .await?;
 
         Ok(())
     }

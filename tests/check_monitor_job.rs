@@ -155,3 +155,21 @@ async fn deleted_or_paused_monitor_is_skipped(app: Application) -> laravel::Resu
 
     Ok(())
 }
+
+#[laravel::test]
+async fn check_broadcasts_monitor_checked_to_owner_channel(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*", 200);
+    let broadcasts = laravel::broadcast::fake();
+    let monitor = Monitor::factory().create().await?;
+
+    app.job(CheckMonitor { monitor_id: monitor.id })
+        .await
+        .assert_succeeded();
+
+    let channel = format!("private-users.{}.monitors", monitor.user_id);
+    broadcasts.assert_broadcasted_where::<app::events::MonitorChecked>(|event| {
+        event.channels == [channel.as_str()] && event.payload["monitor_id"] == monitor.id
+    });
+
+    Ok(())
+}
