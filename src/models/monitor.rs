@@ -1,7 +1,7 @@
 use laravel::auth::{Access, policy};
 use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
-use laravel::time::Timestamp;
+use laravel::time::{Span, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::models::{Check, Incident, User};
@@ -42,6 +42,25 @@ pub struct Monitor {
     pub checks: HasMany<Check>,
     #[has_many]
     pub incidents: HasMany<Incident>,
+}
+
+impl Monitor {
+    /// Share of successful checks over the last `window`, as a percentage with two decimals.
+    pub async fn uptime(&self, window: Span) -> laravel::Result<Option<f64>> {
+        let since = Timestamp::from(laravel::now().minus(window));
+        let in_window = Check::monitor_id.eq(self.id) & Check::checked_at.ge(since);
+
+        let total = Check::query().filter(in_window.clone()).count().await?;
+        if total == 0 {
+            return Ok(None);
+        }
+        let up = Check::query().filter(in_window & Check::is_up.eq(true)).count().await?;
+
+        #[expect(clippy::cast_precision_loss, reason = "check counts stay far below 2^52")]
+        let share = up as f64 / total as f64 * 100.0;
+
+        Ok(Some((share * 100.0).round() / 100.0))
+    }
 }
 
 pub struct MonitorPolicy;

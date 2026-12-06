@@ -29,3 +29,23 @@ export interface Monitor {
     created_at: string;
     updated_at: string;
 }
+
+export interface CheckPoint {
+    checked_at: string;
+    response_time_ms: number | null;
+    is_up: boolean;
+}
+
+export interface IncidentRow {
+    id: number;
+    started_at: string;
+    resolved_at: string | null;
+    duration_seconds: number | null;
+    cause: string;
+}
+
+export interface Uptime {
+    day: number | null;
+    week: number | null;
+    month: number | null;
+}

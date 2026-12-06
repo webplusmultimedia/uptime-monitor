@@ -243,3 +243,36 @@ async fn changing_url_closes_open_incident_without_mail(app: Application) -> lar
 
     Ok(())
 }
+
+#[laravel::test]
+async fn show_page_has_uptime_checks_and_incidents(app: Application) -> laravel::Result<()> {
+    let monitor = Monitor::factory().create().await?;
+    let owner = User::find_or_fail(monitor.user_id).await?;
+    app::models::Check::factory()
+        .for_(app::models::Check::monitor, &monitor)
+        .count(2)
+        .create()
+        .await?;
+    app::models::Incident::factory()
+        .resolved()
+        .for_(app::models::Incident::monitor, &monitor)
+        .create()
+        .await?;
+
+    app.get(route!(monitors::show, &monitor)?)
+        .acting_as(&owner)
+        .await
+        .assert_inertia()
+        .component("monitors/Show")
+        .equals("uptime.day", 100.0)
+        .equals("uptime.week", 100.0)
+        .equals("uptime.month", 100.0)
+        .has_count("checks", 2)
+        .first("checks", |check| {
+            check.has("checked_at").has("response_time_ms").has("is_up")
+        })
+        .has_count("incidents", 1)
+        .first("incidents", |incident| incident.has("duration_seconds").etc());
+
+    Ok(())
+}

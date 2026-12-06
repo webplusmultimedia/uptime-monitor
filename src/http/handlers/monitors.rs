@@ -1,10 +1,12 @@
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
+use laravel::time::Timestamp;
 use laravel::validation::{Field, RuleError, ValidationRule};
+use serde_json::json;
 
 use crate::actions::monitors::reset_state;
-use crate::models::{Monitor, MonitorPolicy, MonitorStatus, User};
+use crate::models::{Check, Incident, Monitor, MonitorPolicy, MonitorStatus, User};
 
 #[laravel::input(fills = Monitor)]
 #[validate(authenticated)]
@@ -49,7 +51,50 @@ pub async fn store(user: Authenticated<User>, Valid(input): Valid<MonitorInput>)
 pub async fn show(user: Authenticated<User>, monitor: Monitor) -> laravel::Result<Page> {
     user.authorize(MonitorPolicy::manage, &monitor).await?;
 
-    Ok(inertia::render("monitors/Show", props! { monitor }))
+    let uptime = json!({
+        "day": monitor.uptime(24.hours()).await?,
+        "week": monitor.uptime(7.days()).await?,
+        "month": monitor.uptime(30.days()).await?,
+    });
+
+    let since = Timestamp::from(laravel::now().minus(24.hours()));
+    let checks: Vec<_> = Check::query()
+        .filter(Check::monitor_id.eq(monitor.id) & Check::checked_at.ge(since))
+        .order_by(Check::checked_at.asc())
+        .get()
+        .await?
+        .into_iter()
+        .map(|check| {
+            json!({
+                "checked_at": check.checked_at,
+                "response_time_ms": check.response_time_ms,
+                "is_up": check.is_up,
+            })
+        })
+        .collect();
+
+    let incidents: Vec<_> = Incident::query()
+        .filter(Incident::monitor_id.eq(monitor.id))
+        .order_by(Incident::started_at.desc())
+        .limit(20)
+        .get()
+        .await?
+        .into_iter()
+        .map(|incident| {
+            json!({
+                "id": incident.id,
+                "started_at": incident.started_at,
+                "resolved_at": incident.resolved_at,
+                "duration_seconds": incident.duration_seconds(),
+                "cause": incident.cause,
+            })
+        })
+        .collect();
+
+    Ok(inertia::render(
+        "monitors/Show",
+        props! { monitor, uptime, checks, incidents },
+    ))
 }
 
 pub async fn edit(user: Authenticated<User>, monitor: Monitor) -> laravel::Result<Page> {
