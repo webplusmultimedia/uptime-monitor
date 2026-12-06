@@ -1,9 +1,11 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::{Application, inertia, model};
 
+use crate::config::services::{Mailpit, Proxies};
 use crate::http::middleware::{HandleInertiaRequests, example_middleware};
 use crate::models::User;
 use crate::routes;
+use crate::support::mailpit::MailpitTransport;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
@@ -21,7 +23,16 @@ pub fn configure() -> ApplicationBuilder {
                 .channels(routes::channels::routes)
                 .health("/up");
         })
-        .with_middleware(|middleware, _| {
+        .with_services(|app| {
+            app.mail().extend("mailpit", async |app, _mailer| {
+                let url = app.config().section::<Mailpit>().url.clone();
+
+                Ok(MailpitTransport { url })
+            });
+        })
+        .with_middleware(|middleware, config| {
+            middleware.trust_proxies(config.section::<Proxies>().trusted.clone());
+
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
                     .append(example_middleware);
