@@ -1,0 +1,15 @@
+{% extends "laravel::mail.message" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block content %}
+    <h1>{{ monitor_name }} est hors ligne</h1>
+    <p>Votre moniteur a échoué à deux vérifications consécutives.</p>
+
+    {% call mail.panel() %}
+        <strong>URL</strong> : {{ url }}<br>
+        <strong>Cause</strong> : {{ cause }}<br>
+        <strong>Depuis</strong> : {{ started_at }}
+    {% endcall %}
+
+    {{ mail.button("Voir le moniteur", link) }}
+{% endblock %}
