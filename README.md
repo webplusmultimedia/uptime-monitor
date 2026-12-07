@@ -1,34 +1,104 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Uptime Monitor
 
-## About Laravel
+[![CI](https://github.com/webplusmultimedia/uptime-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/webplusmultimedia/uptime-monitor/actions/workflows/ci.yml)
 
-Laravel for Rust is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
+A self-hosted uptime monitor for your websites. It checks each site every 1, 5 or 15 minutes. When a site goes down, you get an email, and you get another one when it comes back.
 
-- [Simple, fast routing engine](https://laravel.com/rust/docs/routing).
-- Modern frontends in React or Vue with [Inertia](https://laravel.com/rust/docs/inertia).
-- Expressive [request validation](https://laravel.com/rust/docs/validation).
-- Multiple back-ends for [session](https://laravel.com/rust/docs/session) and [cache](https://laravel.com/rust/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/rust/docs/models).
-- Database agnostic [schema migrations](https://laravel.com/rust/docs/migrations).
-- [Robust background job processing](https://laravel.com/rust/docs/queues).
-- [Concurrent task management](https://laravel.com/rust/docs/tasks).
-- [Durable, fault-tolerant workflows](https://laravel.com/rust/docs/workflows).
-- [Real-time event broadcasting](https://laravel.com/rust/docs/broadcasting).
+It is built with [Laravel for Rust](https://laravel.com/rust/docs) and ships as a single binary backed by SQLite. The interface is in French.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## Features
 
-## Learning Laravel
+- **HTTP checks** every 1, 5 or 15 minutes, with a 10-second timeout.
+- **Up or down:** a site is up when it answers with any 2xx or 3xx code, after following redirects. You can also require one exact status code instead.
+- **No false alarms:** a site is marked down only after 2 failed checks in a row.
+- **Email alerts** when a site goes down and when it recovers. Each outage is kept as an incident, with its cause.
+- **Monitor page:** uptime over the last 24 hours, 7 days and 30 days, plus a 24-hour response-time chart.
+- **Live updates:** pages refresh after each check, without reloading.
+- **Pause and resume** a monitor at any time.
+- **Accounts** with email verification and password reset. Set `REGISTRATION_OPEN=false` to close sign-ups once your own account exists.
+- **No internal addresses:** a monitor cannot target `localhost`, private networks or cloud metadata endpoints. Hosts that resolve to one, and redirects to one, are refused too.
+- **History:** checks are kept for 30 days.
 
-Laravel for Rust has extensive and thorough [documentation](https://laravel.com/rust/docs), making it a breeze to get started with the framework. If you're new to Laravel for Rust, start with the [installation guide](https://laravel.com/rust/docs/installation).
+## Stack
 
-## Code of Conduct
+- Laravel for Rust 0.2: web server, queue, scheduler and Reverb WebSockets.
+- Inertia, React, TypeScript and Tailwind CSS, with charts by Recharts.
+- SQLite for the data, sessions, cache and queue. No other database server is needed.
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## Requirements
 
-## Security Vulnerabilities
+- Rust 1.99 or newer
+- Node.js 22.18+ or 24.11+
 
-Please review [our security policy](https://github.com/laravel/rust/security/policy) on how to report security vulnerabilities.
+## Local setup
+
+```bash
+cp .env.example .env
+cargo run -- key:generate
+npm install
+cargo run -- migrate
+```
+
+For live updates, set these in `.env`, using a random value for each Reverb key (for example from `openssl rand -hex 16`):
+
+```dotenv
+BROADCAST_CONNECTION=reverb
+REVERB_APP_ID=...
+REVERB_APP_KEY=...
+REVERB_APP_SECRET=...
+```
+
+Then start everything:
+
+```bash
+npm run dev
+```
+
+This runs the web server on http://localhost:8000, together with the queue worker, the scheduler, Reverb and Vite.
+
+With the default `MAIL_MAILER=log`, emails are written to the server output instead of being sent. That is where you will find the link to verify your account.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `cargo test` | Run the tests |
+| `cargo clippy --all-targets` | Lint the Rust code |
+| `cargo fmt` | Format the Rust code |
+| `npm run types:check` | Typecheck the frontend |
+| `npm run check` | Lint and format the frontend |
+| `npm run build` | Build the frontend assets |
+
+## Deployment
+
+On every push to `main`, the [Release workflow](.github/workflows/release.yml) builds the binary in a Debian 12 container, builds the frontend assets, and publishes both as a GitHub release. The latest build is always at:
+
+```
+https://github.com/webplusmultimedia/uptime-monitor/releases/latest/download/uptime-monitor.tar.gz
+```
+
+The workflow needs two repository variables, set under *Settings → Secrets and variables → Actions → Variables*. Both end up in the browser code, so they are not secrets:
+
+- `DOMAIN`: the public hostname, without `https://`, for example `uptime.example.com`
+- `REVERB_APP_KEY`: the same value as `REVERB_APP_KEY` in the server's `.env`
+
+On the server, the same binary runs as four processes:
+
+| Command | Role |
+| --- | --- |
+| `uptime-monitor` | the website |
+| `uptime-monitor queue:work --concurrency=8` | runs the checks and sends the emails |
+| `uptime-monitor reverb:start` | live updates over WebSockets |
+| `uptime-monitor schedule:run` | run it every minute: it queues the checks that are due |
+
+Put a reverse proxy such as nginx in front. It forwards `/app/` and `/apps/` to Reverb and everything else to the website. After each update, run `uptime-monitor migrate --force`.
+
+Templates for all of this are in the `deploy/` folder:
+
+- `deploy/server/`: systemd units
+- `deploy/nginx.conf`: the nginx snippet
+- `deploy/env.production.example`: the production `.env`
 
 ## License
 
-Laravel for Rust is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+MIT. See [LICENSE.md](LICENSE.md).
