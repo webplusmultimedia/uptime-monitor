@@ -157,3 +157,24 @@ async fn the_monitor_page_receives_twenty_four_availability_bars(app: Applicatio
 
     Ok(())
 }
+
+#[laravel::test]
+async fn availability_clamps_future_incident_resolution_to_now(app: Application) -> laravel::Result<()> {
+    app.travel_to(at("2026-12-09T12:34:56Z"));
+    let monitor = Monitor::factory().create().await?;
+
+    create!(Incident {
+        monitor: &monitor,
+        started_at: at("2026-12-09T12:00:00Z"),
+        resolved_at: Some(at("2026-12-09T18:00:00Z")),
+        cause: "Horloge en avance",
+    })
+    .await?;
+
+    let availability = monitor.availability().await?;
+
+    assert_eq!(availability.incidents, 1);
+    assert_eq!(availability.down_seconds, (34 * 60) + 56);
+
+    Ok(())
+}
