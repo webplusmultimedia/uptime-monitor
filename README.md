@@ -12,7 +12,7 @@ It is built with [Laravel for Rust](https://laravel.com/rust/docs) and ships as 
 - **Up or down:** a site is up when it answers with any 2xx or 3xx code, after following redirects. You can also require one exact status code instead.
 - **No false alarms:** a site is marked down only after 2 failed checks in a row.
 - **Email alerts** when a site goes down and when it recovers. Each outage is kept as an incident, with its cause.
-- **Monitor page:** uptime over the last 24 hours, 7 days and 30 days, plus a 24-hour response-time chart.
+- **Monitor page:** hourly availability bars for the last 24 hours, uptime over 7 and 30 days, plus a 24-hour response-time chart.
 - **Live updates:** pages refresh after each check, without reloading.
 - **Pause and resume** a monitor at any time.
 - **Accounts** with email verification and password reset. Set `REGISTRATION_OPEN=false` to close sign-ups once your own account exists.
