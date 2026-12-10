@@ -1,4 +1,5 @@
-use app::models::{Check, Incident, Monitor};
+use app::http::handlers::monitors;
+use app::models::{Check, Incident, Monitor, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
@@ -135,6 +136,24 @@ async fn availability_is_empty_without_checks(_app: Application) -> laravel::Res
     assert!(availability.bars.iter().all(|bar| bar.checks == 0 && bar.up == 0));
     assert_eq!(availability.incidents, 0);
     assert_eq!(availability.down_seconds, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_monitor_page_receives_twenty_four_availability_bars(app: Application) -> laravel::Result<()> {
+    app.travel_to(at("2026-12-09T12:34:56Z"));
+    let monitor = Monitor::factory().create().await?;
+    let owner = User::find_or_fail(monitor.user_id).await?;
+    Check::factory().for_(Check::monitor, &monitor).create().await?;
+
+    app.get(route!(monitors::show, &monitor)?)
+        .acting_as(&owner)
+        .await
+        .assert_inertia()
+        .component("monitors/Show")
+        .has_count("availability.bars", 24)
+        .equals("availability.bars.23.checks", 1);
 
     Ok(())
 }
