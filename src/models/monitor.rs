@@ -15,6 +15,21 @@ pub enum MonitorStatus {
     Paused,
 }
 
+pub struct Availability {
+    pub bars: Vec<AvailabilityBar>,
+    pub incidents: usize,
+    pub down_seconds: i64,
+}
+
+pub struct AvailabilityBar {
+    pub start: Timestamp,
+    pub checks: i64,
+    pub up: i64,
+}
+
+const AVAILABILITY_HOURS: i64 = 24;
+const SECONDS_PER_HOUR: i64 = 3600;
+
 #[model]
 pub struct Monitor {
     pub id: u64,
@@ -60,6 +75,58 @@ impl Monitor {
         let share = up as f64 / total as f64 * 100.0;
 
         Ok(Some((share * 100.0).round() / 100.0))
+    }
+
+    /// Checks per hour and incidents over the last 24 hours, aligned on UTC hours.
+    pub async fn availability(&self) -> laravel::Result<Availability> {
+        let now = laravel::now().timestamp();
+        let current_hour = now.as_second().div_euclid(SECONDS_PER_HOUR) * SECONDS_PER_HOUR;
+        let window_start = Timestamp::from_second(current_hour - (AVAILABILITY_HOURS - 1) * SECONDS_PER_HOUR)?;
+
+        let checks = Check::query()
+            .filter(Check::monitor_id.eq(self.id) & Check::checked_at.ge(window_start))
+            .get()
+            .await?;
+
+        let mut bars = Vec::with_capacity(AVAILABILITY_HOURS as usize);
+        for hour in 0..AVAILABILITY_HOURS {
+            bars.push(AvailabilityBar {
+                start: Timestamp::from_second(window_start.as_second() + hour * SECONDS_PER_HOUR)?,
+                checks: 0,
+                up: 0,
+            });
+        }
+
+        for check in checks {
+            let offset = check.checked_at.as_second() - window_start.as_second();
+            let index = (offset / SECONDS_PER_HOUR).clamp(0, AVAILABILITY_HOURS - 1) as usize;
+            bars[index].checks += 1;
+            if check.is_up {
+                bars[index].up += 1;
+            }
+        }
+
+        let incidents = Incident::query().filter(Incident::monitor_id.eq(self.id)).get().await?;
+
+        let mut overlapping = 0;
+        let mut down_seconds = 0;
+        for incident in incidents {
+            let resolved_at = incident.resolved_at.unwrap_or(now);
+            if incident.started_at > now || resolved_at < window_start {
+                continue;
+            }
+
+            overlapping += 1;
+            let from = incident.started_at.max(window_start);
+            let to = resolved_at.min(now);
+            down_seconds += (to.as_second() - from.as_second()).max(0);
+        }
+
+        Ok(Availability {
+            bars,
+            incidents: overlapping,
+            down_seconds,
+        })
     }
 }
 
