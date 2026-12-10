@@ -106,17 +106,17 @@ impl Monitor {
             }
         }
 
-        let incidents = Incident::query().filter(Incident::monitor_id.eq(self.id)).get().await?;
+        let incidents = Incident::query()
+            .filter(Incident::monitor_id.eq(self.id) & Incident::started_at.le(now))
+            .filter(Incident::resolved_at.is_null() | Incident::resolved_at.ge(window_start))
+            .get()
+            .await?;
 
         let mut overlapping = 0;
         let mut down_seconds = 0;
         for incident in incidents {
-            let resolved_at = incident.resolved_at.unwrap_or(now);
-            if incident.started_at > now || resolved_at < window_start {
-                continue;
-            }
-
             overlapping += 1;
+            let resolved_at = incident.resolved_at.unwrap_or(now);
             let from = incident.started_at.max(window_start);
             let to = resolved_at.min(now);
             down_seconds += (to.as_second() - from.as_second()).max(0);
