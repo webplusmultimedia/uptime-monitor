@@ -1,0 +1,38 @@
+import { formatDuration, formatTime } from '../lib/format';
+import type { Availability, AvailabilityBar } from '../types';
+
+const colors = (bar: AvailabilityBar) => {
+    if (bar.checks === 0) return 'bg-zinc-200';
+    const share = bar.up / bar.checks;
+    if (share >= 0.99) return 'bg-emerald-500';
+    if (share >= 0.95) return 'bg-lime-500';
+    if (share >= 0.85) return 'bg-amber-400';
+    if (share >= 0.5) return 'bg-orange-500';
+    return 'bg-red-500';
+};
+
+const label = (bar: AvailabilityBar) => {
+    const start = new Date(bar.start);
+    const end = new Date(start.getTime() + 3_600_000);
+    const range = `${formatTime(start.toISOString())} – ${formatTime(end.toISOString())}`;
+
+    if (bar.checks === 0) return `${range} · aucune vérification`;
+    return `${range} · ${bar.up}/${bar.checks} checks OK (${Math.round((bar.up / bar.checks) * 100)} %)`;
+};
+
+export default function AvailabilityBars({ availability }: { availability: Availability }) {
+    const incident = availability.incidents > 1 ? 'incidents' : 'incident';
+
+    return (
+        <div>
+            <div className="flex h-10 gap-1" role="img" aria-label="Disponibilité des dernières 24 heures">
+                {availability.bars.map((bar) => (
+                    <div key={bar.start} className={`min-w-0 flex-1 rounded-full ${colors(bar)}`} title={label(bar)} />
+                ))}
+            </div>
+            <p className="mt-3 text-sm text-zinc-500">
+                {availability.incidents} {incident}, {formatDuration(availability.down_seconds)} d'indisponibilité
+            </p>
+        </div>
+    );
+}
