@@ -1,25 +1,26 @@
 import { Link } from '@inertiajs/react';
 
+import AvailabilityBars from '../../components/AvailabilityBars';
 import ResponseTimeChart from '../../components/ResponseTimeChart';
 import StatusBadge from '../../components/StatusBadge';
 import AppLayout from '../../layouts/AppLayout';
 import { formatDate, formatDuration, formatMs, formatPercent } from '../../lib/format';
-import type { CheckPoint, IncidentRow, Monitor, Uptime } from '../../types';
+import type { Availability, CheckPoint, IncidentRow, Monitor, Uptime } from '../../types';
 
 interface Props {
     monitor: Monitor;
     uptime: Uptime;
+    availability: Availability;
     checks: CheckPoint[];
     incidents: IncidentRow[];
 }
 
 const windows: { key: keyof Uptime; label: string }[] = [
-    { key: 'day', label: 'Disponibilité 24 h' },
     { key: 'week', label: 'Disponibilité 7 jours' },
     { key: 'month', label: 'Disponibilité 30 jours' },
 ];
 
-export default function Show({ monitor, uptime, checks, incidents }: Props) {
+export default function Show({ monitor, uptime, availability, checks, incidents }: Props) {
     const base = `/monitors/${monitor.id}`;
 
     return (
@@ -53,7 +54,15 @@ export default function Show({ monitor, uptime, checks, incidents }: Props) {
                 </div>
             </section>
 
-            <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <section className="rounded-xl bg-white p-5 shadow-sm">
+                <div className="mb-4 flex items-baseline justify-between gap-3">
+                    <h2 className="font-medium">Disponibilité (24 h)</h2>
+                    <span className="text-sm font-semibold tabular-nums">{formatPercent(uptime.day)}</span>
+                </div>
+                <AvailabilityBars availability={availability} />
+            </section>
+
+            <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {windows.map(({ key, label }) => (
                     <div key={key} className="rounded-xl bg-white p-5 shadow-sm">
                         <div className="text-sm text-zinc-500">{label}</div>

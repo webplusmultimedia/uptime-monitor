@@ -62,6 +62,7 @@ pub async fn show(user: Authenticated<User>, monitor: Monitor) -> laravel::Resul
         props! {
             monitor => inertia::lazy(async move || Monitor::find_or_fail(monitor_id).await).live(updates_of(monitor_id)?),
             uptime => inertia::lazy(async move || uptime_of(monitor_id).await).live(updates_of(monitor_id)?),
+            availability => inertia::lazy(async move || availability_of(monitor_id).await).live(updates_of(monitor_id)?),
             checks => inertia::lazy(async move || recent_checks(monitor_id).await).live(updates_of(monitor_id)?),
             incidents => inertia::lazy(async move || recent_incidents(monitor_id).await).live(updates_of(monitor_id)?),
         },
@@ -137,6 +138,21 @@ async fn uptime_of(monitor_id: u64) -> laravel::Result<Value> {
         "day": monitor.uptime(24.hours()).await?,
         "week": monitor.uptime(7.days()).await?,
         "month": monitor.uptime(30.days()).await?,
+    }))
+}
+
+async fn availability_of(monitor_id: u64) -> laravel::Result<Value> {
+    let monitor = Monitor::find_or_fail(monitor_id).await?;
+    let availability = monitor.availability().await?;
+
+    Ok(json!({
+        "bars": availability.bars.iter().map(|bar| json!({
+            "start": bar.start,
+            "checks": bar.checks,
+            "up": bar.up,
+        })).collect::<Vec<_>>(),
+        "incidents": availability.incidents,
+        "down_seconds": availability.down_seconds,
     }))
 }
 

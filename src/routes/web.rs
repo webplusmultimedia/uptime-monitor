@@ -1,5 +1,5 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated, RequireVerifiedEmail};
-use laravel::http::middleware::{PreventRequestForgery, Throttle};
+use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 use laravel::routing::resource;
 
@@ -42,7 +42,5 @@ pub fn routes(route: &mut Router) {
             route.delete("/monitors/{monitor}/pause", monitor_pauses::destroy);
         });
 
-    route
-        .fallback(async || laravel::abort(404))
-        .without_middleware::<PreventRequestForgery>();
+    route.fallback(async || laravel::abort(404));
 }

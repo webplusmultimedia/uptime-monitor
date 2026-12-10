@@ -49,3 +49,15 @@ export interface Uptime {
     week: number | null;
     month: number | null;
 }
+
+export interface AvailabilityBar {
+    start: string;
+    checks: number;
+    up: number;
+}
+
+export interface Availability {
+    bars: AvailabilityBar[];
+    incidents: number;
+    down_seconds: number;
+}
